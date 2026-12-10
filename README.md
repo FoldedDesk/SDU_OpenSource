@@ -1,113 +1,85 @@
-# 归序 · 退货验收与售后协同 Demo
+# 归序 · 退货验收与售后协调智能体
 
-基于 `docs/` 访谈与调研材料实现的 **FastAPI + SQLite** 本地原型。附中文工作台、Swagger 接口文档、9 个合成场景及独立验证脚本。无需模型密钥或外部数据库。
-
-## 在线系统演示
-
-访问 **[归序 · 退货协同工作台](https://foldeddesk.github.io/SDU_OpenSource/)**，直接体验身份切换、退货查询、异常筛选、解释留痕、人工分派、本人确认接手、处理备注和审计。首页就是系统工作台。
-
-GitHub Pages 版本使用与 FastAPI 相同的新建合成样本（9 个场景、8 个公开演示身份、36 条证据），操作保存在当前浏览器，刷新后保留；不同设备之间不共享。点击“重置演示”可重新体验完整流程。首次访问按当前时间回放样本，保留原场景中的 25 小时过期快照；普通刷新不会更新快照时间。
-
-Pages 提供静态托管，在线版没有运行 Python 服务；身份切换用于展示岗位流程，全部合成数据对访问者公开，不构成真实登录或服务端权限保护。需要真实 HTTP API、SQLite 持久化或多人共享后端时，使用下方 FastAPI 启动方式。在线版同样不执行退款、处罚或外部通知。
-
-每次推送 `main`，GitHub Actions 自动验证并发布系统 demo，配置位于 [pages.yml](.github/workflows/pages.yml)。构建只从临时数据库生成合成样本，不读取 `data/demo.sqlite3`，不发布业务数据库、Excel 或整份文档目录。线上“接口参考”仅展示 FastAPI 定义。
-
-本地验证在线版（需 Node.js 24+）：
-
-```bash
-uv run python scripts/build_pages.py
-node --test tests/test_pages.mjs
-uv run python -m http.server 8080 --directory _site
-```
-
-通过 `http://127.0.0.1:8080/` 打开；直接以文件协议打开页面无法使用浏览器存储和网络资源的完整行为。
+FastAPI + SQLite + 真实模型工具调用。包含注册登录、独立会话、智能体对话、退货查询、异常核对、人工交接、本人签核和审计。保留 docs 中的 9 个合成场景及 36 条访谈依据，未连接真实 OMS/WMS。
 
 ## 启动
 
-需要 Python 3.11+ 和 [uv](https://docs.astral.sh/uv/)。在仓库根目录运行：
+需要 Python 3.11+、[uv](https://docs.astral.sh/uv/) 和可用的模型服务。默认连接本机 Ollama 兼容服务的 `qwen3.5:4b`，也支持兼容 OpenAI 的模型接口。
 
 ```bash
 uv sync --locked
+# 首次创建一个内部岗位账号，密码在终端交互输入，不写入代码：
+uv run python scripts/create_user.py --account manager
 uv run python -m app
 ```
 
-macOS 也可以双击仓库根目录的 `start.command` 启动。保持该终端窗口运行，通过下面的 HTTP 地址打开工作台。直接双击 `app/static/index.html` 只会显示带样式的启动提示，不会调用业务接口。
+打开 [http://127.0.0.1:8000](http://127.0.0.1:8000)，先登录或注册。macOS 也可用 `start.command` 启动。新注册账号固定为独立客户，不会自动绑定其他客户的演示订单；内部岗位由管理员在服务器上通过 `create_user.py` 创建。
 
-- 工作台：[http://127.0.0.1:8000](http://127.0.0.1:8000)
-- 接口文档：[http://127.0.0.1:8000/docs](http://127.0.0.1:8000/docs)
-- OpenAPI：[http://127.0.0.1:8000/openapi.json](http://127.0.0.1:8000/openapi.json)
+要体验多岗位交接，可分别创建 `support` 和 `risk` 账号。仅在本机合成演示时，也可显式设置 `SDU_DEMO_PASSWORD` 环境变量，在首次启动时创建八个预置账号；密码至少 10 字符，不设置该变量则不会创建预置密码。重启不覆盖已有账号密码。
 
-监听地址、端口、数据库、演示账号、规则版本和演示时限统一配置在 `config.yaml`。首次启动创建 `data/demo.sqlite3`，重启保留快照原时间、建议、交接和审计。
+配置在 `config.yaml`；部署时可用环境变量覆盖：
 
-## 演示流程
-
-1. 默认以唐映秋（售后工单员）进入。打开 `RET-1001`，查看“仓库已签收、商品尚未验收”，六个节点分别记录时间。
-2. 打开 `RET-1004`，检查冲突的两份规则、待确认字段及事实引用，选择傅景并发起交接。此时发送方待办仍未结束。
-3. 将顶部演示身份切换为傅景，进入“人工交接”，确认接手后再填写处理备注。接手与处理完成有独立时间和签核人。
-4. 用傅景或顾明岚打开该单的“查看审计链路”，重建原记录、资料版本、解释依据与人工改动。
-5. 切换客户甲或客户乙，验证仅显示本人订单。共享包裹关联到的其他客户单号、内部资料和台账不会返回。
-
-| 售后单 | 场景 |
+| 变量 | 用途 |
 | --- | --- |
-| RET-1001 | 已签收，尚未验收 |
-| RET-1002 / RET-1009 | 跨订单混装与件数不符；同包多单、同单多包 |
-| RET-1003 | 开箱依据缺失 |
-| RET-1004 | 规则版本冲突，必须交交易风险专员 |
-| RET-1005 | WMS 不可用，沿用只读快照并标记暂未更新 |
-| RET-1006 | 原系统快照显示退款已到账 |
-| RET-1007 | 快照超过更新周期，停止自动推荐 |
-| RET-1008 | 原始时间字段异常，进入人工修复队列 |
+| `SDU_MODEL_PROVIDER` | `ollama` 或 `openai` |
+| `SDU_MODEL_BASE_URL` | Ollama 服务根地址，或兼容 API 的 `/v1` 地址 |
+| `SDU_MODEL_NAME` | 模型名称 |
+| `SDU_MODEL_API_KEY` | 兼容 API 密钥，只在服务端环境中设置 |
+| `SDU_PUBLIC_ORIGIN` | 公网系统完整来源，例如 `https://agent.example.com` |
+| `SDU_COOKIE_SECURE` | 公网 HTTPS 部署设置 `true`，本机 HTTP 联调为 `false` |
 
-关闭协同待办仅表示人工处理记录已完成；源记录仍有异常时，异常提示继续保留。原型不改写签收、验收或退款事实。
+## 智能体怎么工作
 
-## 自测
+登录后默认进入“智能体助手”，输入“查询 RET-1004 的规则冲突，整理依据并准备交给风险专员”。模型可自主调用 `search_returns`、`get_return`、`lookup_evidence`、`prepare_handoff`。工具列表和每次执行均按服务端登录岗位校验。
+
+回复中可展开工具调用与资料依据。`prepare_handoff` 只生成草案，点击“确认创建人工交接”后才写入待办。退出后用指定接手人的账号登录，在“人工交接”中确认接手，再记录处理结果；运营经理或风险专员可查看审计链。智能体不能代签、退款、认定欺诈或处罚账号。
+
+对话、工具轨迹、账号与交接保存在 SQLite，重启后保留。密码使用 Argon2 哈希；随机会话通过 HttpOnly Cookie 传递，数据库只存会话摘要；退出和到期后会话失效。客户的订单字段、对话和模型输入均按当前账号隔离，客户端无法选择岗位或伪造签核人。旧 `demo-*` Bearer 凭证默认停用，只在隔离的历史业务回归测试中显式启用。
+
+模型不可用会明确返回错误，不会切换到模板回答来冒充模型运行。业务状态解释仍使用规则校验作为事实依据，模型负责理解问题、选择工具和形成建议。模型建议需要人工复核，合成样本不代表业务验收或真实收益。
+
+## 验证
 
 ```bash
-uv run python scripts/verify_demo.py
 uv run pytest -q
 uv run ruff check .
+uv run python scripts/verify_demo.py
+# 需要真实模型服务；使用临时库，不改动工作区业务记录：
+uv run python scripts/verify_agent.py
 ```
 
-独立验证脚本无需先启动服务，使用临时 SQLite 库，完整回放“状态解释 → 冲突转人工 → 本人确认接手 → 处理备注 → 审计”，同时验证客户隔离和不存在退款接口。
+测试中的模型替身用于验证权限与工具契约；`verify_agent.py` 会实际调用配置的模型，验证“账号登录 → 模型查单 → 生成交接草案 → 人工确认 → 本人接手 → 处理与审计 → 对话隔离”。模型不可达时该脚本失败。
 
-本次验证：22 项测试通过，独立验证脚本通过；Chrome 桌面与手机布局、页面发起交接/本人接手/填写处理记录、客户视图隔离均通过，未出现页面脚本异常。测试覆盖四类兜底、快照故障与过期、客户行级及字段级隔离、岗位限制、拒绝代签、状态跳转、并发去重和重启持久化。
+## GitHub 发布与后端部署
 
-## 接口
+GitHub 用于保存源码、运行 CI 和发布版本。**GitHub Pages 无法运行 FastAPI、服务端会话、SQLite 或本机模型，因此本系统不再使用静态回放替代后端。** 公网运行需要可运行 Python/Docker 的服务器，并且该服务器必须能访问配置的模型；远程服务器无法直接连接开发电脑的 `127.0.0.1`。
 
-业务 JSON 统一为 `{"ok": true, "data": {}, "error": {"code": "", "msg": ""}}`；失败时 `ok=false` 并保留相应 HTTP 状态码。HTML、静态资源及标准 OpenAPI 文档使用其原生格式。
-
-认证示例：`Authorization: Bearer demo-support`。演示凭证公开列在 `config.yaml`，Swagger 可通过 Authorize 输入凭证。接口演示：
+仓库包含 Dockerfile 和 Compose：
 
 ```bash
-curl -s http://127.0.0.1:8000/api/returns/RET-1001 \
-  -H 'Authorization: Bearer demo-support'
+cp .env.example .env
+# 编辑 .env 配置模型地址和系统来源；不要提交密钥。
+docker compose up -d --build
+docker compose exec web .venv/bin/python scripts/create_user.py --account manager
 ```
 
-| 接口 | 用途 / 权限 |
+默认仅监听服务器本机 `127.0.0.1:8000`，由 HTTPS 反向代理对外提供服务；部署后填写正确的 `SDU_PUBLIC_ORIGIN` 并开启 `SDU_COOKIE_SECURE=true`。SQLite 数据保存在独立卷，账号、对话、交接和审计共享持久化。支持单实例演示，不宣称已完成多实例生产部署。
+
+## 接口与原始资料
+
+完整定义：[本机 Swagger](http://127.0.0.1:8000/docs)；业务接口使用统一 `ok/data/error` JSON，业务请求须登录。Cookie 写请求携带 `X-Requested-With: guixu`，浏览器跨站写入会被拒绝。
+
+| 接口 | 用途 |
 | --- | --- |
-| `GET /api/health` | 健康检查，公开 |
-| `GET /api/demo/accounts` | 公开合成身份，供本机演示切换 |
-| `GET /api/me` | 当前身份 |
-| `GET /api/dashboard` | 当前身份可见的唯一售后单统计 |
-| `GET /api/returns?q=&only_exceptions=false` | 搜索与异常筛选；客户仅看本人 |
-| `GET /api/returns/{id}` | 状态、时间线；内部岗位可看原资料与包裹关联 |
-| `POST /api/returns/{id}/recommendations` | 保存解释、原始版本及事实引用；内部岗位 |
-| `GET /api/evidence` | 原始访谈证据台账；内部岗位 |
-| `POST /api/returns/{id}/handoffs` | `assignee_id` + `unresolved_items`；工单员、运营经理、服务主管 |
-| `GET /api/handoffs` | 内部交接队列、确认时间与超时责任人 |
-| `POST /api/handoffs/{id}/accept` | 只有指定接手人可确认 |
-| `POST /api/handoffs/{id}/resolve` | `note`；指定接手人确认后才能完成 |
-| `GET /api/returns/{id}/audit` | 只有运营经理和风险专员可读取审计 |
+| `POST /api/auth/register`、`/login`、`/logout` | 注册、登录与退出 |
+| `GET /api/auth/session`、`/api/accounts` | 当前账号、授权接手人 |
+| `POST /api/agent/chat` | 真实模型工具循环 |
+| `GET /api/agent/conversations`、`/{id}` | 本人对话和工具轨迹 |
+| `GET /api/returns`、`/{id}` | 授权退货查询、详情及异常 |
+| `POST /api/returns/{id}/handoffs` | 人工确认创建交接 |
+| `POST /api/handoffs/{id}/accept`、`/resolve` | 指定人员确认接手、完成处理 |
+| `GET /api/returns/{id}/audit` | 运营经理与风险专员读取审计 |
 
-## 文档依据与演示约定
+依据为 [训练记录](docs/ecommerce-returns-fde-training.md)、[业务挖掘报告](docs/退货验收与售后协同-业务挖掘报告.md)、[现场调研报告](docs/退货验收与售后协同-现场调研报告.md)。原七份 Excel 保留在 [docs](docs/readme.md)，不作为系统首页。6→3 天、42%→20%、99% 都是待验证的访谈目标。
 
-- [训练记录](docs/ecommerce-returns-fde-training.md)：以开头的原始 `ecommerce-returns-f00…f55` 事实编号为准，动态加载其中 36 条访谈，避免沿用报告中被评审指出有误的 f08/f09 等转述编号。
-- [业务挖掘报告](docs/退货验收与售后协同-业务挖掘报告.md)：分别记录到仓、验收、到账；按唯一售后单统计。6→3 天、42%→20%、99% 均为待验证的访谈目标，不显示为 demo 实际收益或准确率。
-- [现场调研报告](docs/退货验收与售后协同-现场调研报告.md)：四类异常、只读快照、客户订单隔离、接手确认及审计约束。
-- [开发约定](docs/prompt.md)：采用统一配置和响应、中文函数说明与逐行代码注释。该文件中的旧开发待确认状态保留；本次按用户明确指定的 FastAPI 实现本地 demo。
-
-本次新增文件：`app/`（接口、规则、SQLite、合成数据及工作台）、`config.yaml`、`pyproject.toml`、`uv.lock`、`tests/test_api.py`、`scripts/verify_demo.py`、本说明与 `.gitignore`。
-
-当前约定：单品类“服饰”、每 12 小时判定快照过期、4 小时未确认接手标记升级运营经理。4 小时与具体岗位权限是演示假设，需业务确认。90 天是访谈中的评价记录暂定留存值，本 demo 不自动删除审计。
-
-这是**规则解释引擎**，没有连接真实大模型、OMS/WMS、退款或消息系统。公开演示账号用于验证接口授权逻辑，不能用作生产登录。最常见的运行问题是端口占用（修改 `config.yaml`）和运行超过 12 小时后样例变为待刷新（符合原始快照时效规则）；首次安装需要能访问 Python 包源。
+演示约定：快照超过 12 小时转人工，交接 4 小时未确认标记升级运营经理；原始事实不随重启更新。最常见问题为模型服务未启动、模型地址不可达、端口占用、HTTPS Cookie 设置与实际访问协议不一致。

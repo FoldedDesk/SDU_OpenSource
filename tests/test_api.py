@@ -19,7 +19,7 @@ def headers(actor: str = "support") -> dict:  # 测试公开合成凭证。
 @pytest.fixture  # 为每个测试隔离持久化文件。
 def client(tmp_path):  # 创建完整生命周期客户端。
     """输入临时目录，产生应用客户端；测试结束关闭生命周期。""" # 中文契约。
-    with TestClient(create_app(tmp_path / "test.sqlite3")) as test_client:  # 真实启动并初始化种子。
+    with TestClient(create_app(tmp_path / "test.sqlite3", allow_demo_tokens=True)) as test_client:  # 隔离回归显式启用旧凭证。
         yield test_client  # 不污染本地演示数据。
 
 
@@ -209,9 +209,9 @@ def test_overdue_handoff_has_explicit_escalation_owner(client):  # 超时明确�
 def test_restart_preserves_snapshot_and_handoff(tmp_path):  # 重启不丢资料。
     """输入临时目录，启动两次应用，验证快照时间、建议和交接持久化。""" # 中文契约。
     database = tmp_path / "persistent.sqlite3"  # 两次应用共享一个本地文件。
-    with TestClient(create_app(database)) as first:  # 首次运行。
+    with TestClient(create_app(database, allow_demo_tokens=True)) as first:  # 首次运行。
         snapshot = get(first, "/api/returns/RET-1002")["case"]  # 原始时间与资料。
         handoff_id = dispatch(first).json()["data"]["id"]  # 创建持久化交接。
-    with TestClient(create_app(database)) as second:  # 模拟服务重启。
+    with TestClient(create_app(database, allow_demo_tokens=True)) as second:  # 模拟服务重启。
         assert get(second, "/api/returns/RET-1002")["case"] == snapshot  # 不把旧快照更新时间刷新。
         assert get(second, "/api/handoffs")[0]["id"] == handoff_id  # 协同记录保留。

@@ -21,3 +21,17 @@ accounts: # 公开的演示凭证；仅用于本机合成数据，不是真实�
   - {id: supervisor, name: 叶书, role: supervisor, label: 消费者服务主管, token: demo-supervisor} # 服务岗位。
   - {id: customer-a, name: 演示客户甲, role: customer, label: 客户甲, token: demo-customer-a} # 仅能查看本人订单。
   - {id: customer-b, name: 演示客户乙, role: customer, label: 客户乙, token: demo-customer-b} # 用于验证订单隔离。
+auth: # 密码不写入配置；普通注册只能创建独立客户。
+  session_hours: 24 # 会话到期后必须重新登录。
+  attempts_per_15_minutes: 20 # 每个来源每类认证操作的短时上限。
+  demo_password_env: SDU_DEMO_PASSWORD # 显式设置后首次创建八个合成岗位账号。
+  cookie_secure: false # 本机 HTTP 联调；公网 HTTPS 部署设为 true。
+  public_origin: "" # 公网部署填写完整 HTTPS 来源，用于 CSRF 来源校验。
+agent: # 真实模型驱动的工具调用，保留只读事实和人工签核边界。
+  provider: ollama # 可选 ollama 或 openai；后者为兼容 API。
+  base_url: http://127.0.0.1:11434 # 可通过 SDU_MODEL_BASE_URL 覆盖。
+  model: qwen3.5:4b # 可通过 SDU_MODEL_NAME 覆盖。
+  api_key_env: SDU_MODEL_API_KEY # 密钥只从服务端环境读取。
+  timeout_seconds: 120 # 限制整个智能体回合的模型请求时间。
+  max_rounds: 5 # 限制模型与工具交互轮次。
+  max_concurrent: 2 # 避免本机小模型过载。

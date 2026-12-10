@@ -1,0 +1,12 @@
+<!doctype html>
+<html lang="zh-CN">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>归序 · 登录与注册</title><link rel="stylesheet" href="./style.css"><script src="./auth.js" defer></script></head>
+<body class="auth-page">
+  <main class="auth-shell">
+    <section class="auth-story"><div class="brand"><span class="brand-mark">↶</span><div>归序<span class="brand-sub">AFTER-SALES AGENT</span></div></div><div><div class="eyebrow">退货验收与售后协调智能体</div><h1>把依据查清楚，<br>让协同走下去。</h1><p>查询退货资料、分析异常、准备交接。模型调用工具，每一步都有据可查。</p></div><small>FastAPI · 真实模型推理 · 人工确认 · 可追溯</small></section>
+    <section class="auth-card"><div class="auth-tabs" role="tablist"><button id="login-tab" role="tab" aria-selected="true" class="active" type="button">登录</button><button id="register-tab" role="tab" aria-selected="false" type="button">注册</button></div><h2 id="auth-title">欢迎回来</h2><p id="auth-description" class="helper">登录后进入你的智能体工作台。</p>
+      <form id="auth-form"><label for="username">用户名</label><input id="username" name="username" autocomplete="username" pattern="[A-Za-z0-9][A-Za-z0-9_.-]{2,63}" minlength="3" maxlength="64" placeholder="3–64 位字母、数字、点或下划线" required><div id="name-field" hidden><label for="display-name">显示名称</label><input id="display-name" name="name" autocomplete="name" maxlength="40"></div><label for="password">密码</label><input id="password" name="password" type="password" autocomplete="current-password" minlength="10" maxlength="128" placeholder="至少 10 个字符" required><p id="auth-error" role="alert" hidden></p><button id="auth-submit" class="button" type="submit">登录工作台</button></form>
+      <p class="helper auth-footnote">注册账号为客户角色，订单和对话按账号隔离。内部岗位由系统管理员分配。</p>
+    </section>
+  </main>
+</body></html>

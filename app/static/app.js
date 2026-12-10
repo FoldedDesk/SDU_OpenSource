@@ -1,5 +1,6 @@
 "use strict"; // 禁止隐式全局变量。
-const state = { accounts: [], actor: null, tab: "returns", selected: null, items: [], generation: 0 }; // 本地演示视图状态。
+const state = { accounts: [], actor: null, tab: "agent", selected: null, items: [], generation: 0 }; // 当前登录账号的视图状态。
+const chat = { conversation: null, pending: false }; // 当前用户的对话，历史保存于服务端。
 const stages = { waiting_inspection: "待验收", inspected: "已验收", refund_approved: "待到账", refunded: "已到账", data_review: "资料待修复", in_transit: "寄回中", applied: "已申请" }; // 统一显示状态。
 const kinds = { application: "退货申请 · OMS", logistics: "物流回执", unboxing: "开箱记录 · WMS", inspection: "质检结果 · WMS", refund: "退款状态 · OMS" }; // 原始资料名称。
 let toastTimer; // 管理反馈自动关闭。
@@ -14,8 +15,8 @@ function date(value) { return value ? new Date(value).toLocaleString("zh-CN", { 
 function toast(message, error = false) { clearTimeout(toastTimer); $("#toast").textContent = message; $("#toast").className = error ? "error" : ""; $("#toast").hidden = false; toastTimer = setTimeout(() => { $("#toast").hidden = true; }, 5000); } // 不把错误插入 HTML。
 /** 输入 API 路径与可选请求体，返回 data；HTTP 或业务失败抛出说明。 */ // 中文函数契约。
 async function api(path, body) { // 统一发送服务端校验的演示凭证。
-  if (globalThis.GuiXuPagesDemo) return globalThis.GuiXuPagesDemo.request(path, body, state.actor); // Pages 合成回放适配；本地 FastAPI 仍使用 HTTP。
-  const response = await fetch(path, { method: body === undefined ? "GET" : "POST", headers: { "Content-Type": "application/json", ...(state.actor ? { Authorization: `Bearer ${state.actor.token}` } : {}) }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) }); // 凭证只用于本机合成演示。
+  const response = await fetch(path, { method: body === undefined ? "GET" : "POST", credentials: "same-origin", headers: { "Content-Type": "application/json", "X-Requested-With": "guixu" }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) }); // HttpOnly 会话由浏览器发送，脚本不保存凭证。
+  if (response.status === 401) { location.replace("./login.html"); throw new Error("登录已失效，请重新登录"); } // 会话失效后回到登录页。
   const payload = await response.json(); // 所有业务 API 使用统一响应。
   if (!response.ok || !payload.ok) throw new Error(payload.error?.msg || "请求失败"); // 将业务失败交给统一反馈。
   return payload.data; // 页面不依赖 HTTP 层的其他字段。
@@ -30,8 +31,11 @@ function caseRow(item) { // 为每条授权售后单生成选择器。
   const c = item.case, a = item.assessment; // 取角色投影后的资料。
   return `<button class="case ${c.id === state.selected ? "selected" : ""}" data-case="${esc(c.id)}"><div class="case-line"><span class="case-id">${esc(c.id)}</span><span class="badge ${a.needs_human ? "warn" : a.stage === "refunded" ? "good" : ""}">${a.needs_human ? "需人工核对" : esc(stages[a.stage])}</span></div><div class="case-product">${esc(c.product)}</div><div class="case-meta">${esc(c.order_id)} · ${esc(c.scenario_label || stages[a.stage])}</div></button>`; // 键盘可激活，无原始 HTML 注入。
 } // 列表项结束。
+/** 输入授权详情，返回可见内容签名；忽略界面未展示的浮动等待时长。 */
+function detailSignature(item) { return JSON.stringify({ ...item, assessment: { ...item.assessment, wait_hours: undefined } }); }
 /** 输入授权详情，更新主视图；客户界面不显示原资料或分派控件。 */ // 中文函数契约。
 function renderDetail(item) { // 展示六节点、版本与人工待办。
+  $("#detail").dataset.signature = detailSignature(item); // 相同快照刷新不清空正在填写的备注或审计结果。
   const c = item.case, a = item.assessment, staff = state.actor.role !== "customer"; // 权限展示仅作辅助，后端仍做校验。
   const canDispatch = ["support", "manager", "supervisor"].includes(state.actor.role); // 显示已授权分派入口。
   const owners = state.accounts.filter(person => person.role !== "customer" && person.id !== state.actor.id); // 禁止自己接手自己的交接。
@@ -51,13 +55,16 @@ async function refreshReturns() { // 查询授权列表与分母。
   const [items, dashboard] = await Promise.all([api(`/api/returns?${params}`), api("/api/dashboard")]); // 独立读取并行执行。
   if (generation !== state.generation) return; // 身份切换后忽略旧响应。
   state.items = items; // 只缓存当前授权数据。
+  const selectedCase = $("#agent-case").value; // 保留对话显式关联的单号。
+  $("#agent-case").innerHTML = '<option value="">由智能体按消息查询</option>' + items.map(item => `<option value="${esc(item.case.id)}">${esc(item.case.id)} · ${esc(item.case.product)}</option>`).join(""); // 关联选项也受账号权限限制。
+  if (items.some(item => item.case.id === selectedCase)) $("#agent-case").value = selectedCase;
   if (!items.some(item => item.case.id === state.selected)) state.selected = items[0]?.case.id || null; // 搜索后选择可见单据。
   $("#case-count").textContent = items.length; // 显示筛选结果数量。
   $("#case-list").innerHTML = items.map(caseRow).join("") || '<div class="empty">没有符合条件的退货单</div>'; // 明确空状态。
   const metrics = [["可见退货单", dashboard.total, "唯一售后单 · 合成样本"], ["签收待验收", dashboard.waiting_inspection, "签收与验收分别记录"], ["需人工核对", dashboard.needs_human, "含缺件、冲突、故障与歧义"], ["退款已到账", dashboard.refunded, "仅展示原始到账回执"]]; // 不伪造收益或准确率。
   $("#metrics").innerHTML = metrics.map(([label, value, note]) => `<div class="metric"><div class="metric-label">${esc(label)}<span>↗</span></div><strong>${value.toString().padStart(2, "0")}</strong><small>${esc(note)}</small></div>`).join(""); // 权限过滤后的统计。
   const item = items.find(item => item.case.id === state.selected); // 取得当前选中详情。
-  if (item) renderDetail(item); else $("#detail").innerHTML = '<div class="empty">选择一笔退货查看进度与依据</div>'; // 不残留其他客户详情。
+  if (item) { if ($("#detail").dataset.signature !== detailSignature(item)) renderDetail(item); } else { delete $("#detail").dataset.signature; $("#detail").innerHTML = '<div class="empty">当前账号没有匹配的退货记录</div>'; } // 不残留越权资料，刷新不丢失人工输入。
 } // 刷新列表结束。
 /** 无入参，读取内部交接队列；请求失败由动作包装器显示。 */ // 中文函数契约。
 async function renderHandoffs() { // 展示明确责任人和真实确认时间。
@@ -73,31 +80,91 @@ async function renderEvidence() { // 证据保留原始编号和待核实等级�
   $("#evidence-list").innerHTML = rows.map(row => `<article class="evidence-card"><div class="case-line"><code>${esc(row.id)}</code><span class="muted">${esc(row.speaker)}</span></div><p>${esc(row.statement)}</p><small>${esc(row.verification)}</small></article>`).join(""); // 不把访谈陈述当已验证事实。
 } // 台账渲染结束。
 /** 无入参，刷新当前标签；认证或网络失败交给调用者。 */ // 中文函数契约。
-async function refresh() { await refreshReturns(); if (state.tab === "handoffs") await renderHandoffs(); if (state.tab === "evidence") await renderEvidence(); } // 三个标签共用统计。
+async function refresh() { await refreshReturns(); if (state.tab === "handoffs") await renderHandoffs(); if (state.tab === "evidence") await renderEvidence(); if (state.tab === "agent") await renderConversations(); } // 标签共用授权统计。
 /** 输入标签名，切换授权视图；客户强制回到本人订单。 */ // 中文函数契约。
 async function switchTab(tab) { // 标签只控制显示，不能绕过服务端权限。
-  state.tab = state.actor.role === "customer" ? "returns" : tab; // 客户没有内部台账入口。
+  state.tab = state.actor.role === "customer" && ["handoffs", "evidence"].includes(tab) ? "agent" : tab; // 客户可以使用受权限约束的智能体。
   document.querySelectorAll("[data-tab]").forEach(button => button.classList.toggle("active", button.dataset.tab === state.tab)); // 导航高亮。
-  for (const name of ["returns", "handoffs", "evidence"]) $(`#${name}-panel`).hidden = state.tab !== name; // 切换区域。
+  for (const name of ["agent", "returns", "handoffs", "evidence"]) $(`#${name}-panel`).hidden = state.tab !== name; // 切换区域。
   await refresh(); // 获取当前身份的最新视图。
 } // 标签切换结束。
 /** 无入参，加载公开合成身份并绑定事件；失败显示可见错误。 */ // 中文函数契约。
-async function boot() { // 仅为本地演示提供身份切换。
-  const data = await api("/api/demo/accounts"); // 明确不是生产账号登录。
-  state.accounts = data.accounts; // 公开配置中的演示夹具。
-  $("#account").innerHTML = state.accounts.map(person => `<option value="${esc(person.id)}">${esc(person.name)} · ${esc(person.label)}</option>`).join(""); // 展示中文岗位。
-  state.actor = state.accounts[0]; // 默认进入售后工单员视图。
-  $("#account").onchange = () => run(async () => { state.generation++; state.actor = state.accounts.find(person => person.id === $("#account").value); state.selected = null; $("#search").value = ""; $("#exceptions").checked = false; $("#detail").replaceChildren(); $("#case-list").replaceChildren(); $("#handoff-list").replaceChildren(); $("#evidence-list").replaceChildren(); document.querySelectorAll(".internal").forEach(node => { node.hidden = state.actor.role === "customer"; }); await switchTab("returns"); }); // 切换身份先清空内部资料。
+async function boot() { // 验证登录后加载智能体工作台。
+  state.actor = await api("/api/auth/session"); // 只以服务端验证后的登录会话确定身份。
+  const [accounts, model] = await Promise.all([api("/api/accounts"), api("/api/agent/status")]);
+  state.accounts = accounts;
+  $("#current-user").textContent = `${state.actor.name} · ${state.actor.label}`;
+  $("#model-name").textContent = ` / ${model.model}`;
+  document.querySelectorAll(".internal").forEach(node => { node.hidden = state.actor.role === "customer"; });
+  $("#logout").onclick = event => run(async () => { await api("/api/auth/logout", {}); location.replace("./login.html"); }, event.currentTarget); // 服务端撤销会话。
   $("#case-list").onclick = event => { const row = event.target.closest("[data-case]"); if (!row) return; state.selected = row.dataset.case; $("#case-list").innerHTML = state.items.map(caseRow).join(""); renderDetail(state.items.find(item => item.case.id === state.selected)); }; // 选择已授权列表项。
   document.querySelectorAll("[data-tab]").forEach(button => { button.onclick = () => run(() => switchTab(button.dataset.tab)); }); // 标签导航。
   $("#refresh").onclick = event => run(refresh, event.currentTarget); // 手动刷新快照视图，不伪造同步。
-  if ($("#reset-demo")) $("#reset-demo").onclick = event => run(async () => { await api("/api/demo/reset", {}); state.selected = null; await refresh(); toast("合成样例已重置，已清空此浏览器的交接与审计记录"); }, event.currentTarget); // 在线回放可重新开始。
   $("#search").oninput = () => { clearTimeout(searchTimer); searchTimer = setTimeout(() => run(refreshReturns), 180); }; // 搜索防抖。
   $("#exceptions").onchange = () => run(refreshReturns); // 异常过滤。
   $("#handoff-list").onclick = event => { const button = event.target.closest("[data-accept]"); if (button) run(async () => { await api(`/api/handoffs/${button.dataset.accept}/accept`, {}); toast("已确认接手，发送方待办已结束"); await renderHandoffs(); }, button); }; // 实际接手人亲自确认。
   $("#handoff-list").onsubmit = event => { const form = event.target.closest("[data-resolve]"); if (!form) return; event.preventDefault(); run(async () => { await api(`/api/handoffs/${form.dataset.resolve}/resolve`, Object.fromEntries(new FormData(form))); toast("人工处理记录已保存，原始业务快照保持只读"); await renderHandoffs(); }, form.querySelector("button")); }; // 保存人工改动与签核。
+  $("#new-chat").onclick = () => { if (chat.pending) return; chat.conversation = null; $("#chat-messages").replaceChildren(); appendChat("assistant", "新的对话已准备好。请描述需要查询或协调的退货问题。"); run(renderConversations); $("#chat-input").focus(); };
+  $("#chat-form").onsubmit = sendChat; // 消息和工具调用都走登录后的真实后端。
   await refresh(); // 首次加载列表和详情。
 } // 初始化结束。
+
+/** 输入角色、文本及工具轨迹，安全渲染消息；交接草案只能点击按钮后提交。 */
+function appendChat(role, content, trace = []) {
+  const message = document.createElement("article");
+  message.className = `chat-message ${role}`;
+  const label = document.createElement("strong"); label.textContent = role === "user" ? "你" : "归序智能体";
+  const text = document.createElement("div"); text.className = "message-text"; text.textContent = content;
+  message.append(label, text);
+  if (trace.length) {
+    const details = document.createElement("details"), summary = document.createElement("summary"), pre = document.createElement("pre");
+    summary.textContent = `查看 ${trace.length} 次工具调用与原始依据`;
+    pre.textContent = JSON.stringify(trace, null, 2); details.append(summary, pre); message.append(details);
+  }
+  for (const row of trace.filter(item => item.tool === "prepare_handoff" && item.status === "ok")) {
+    const result = row.result, proposal = result.proposal;
+    const card = document.createElement("div"), description = document.createElement("p"), button = document.createElement("button");
+    card.className = "proposal-card"; description.textContent = `待你确认：${proposal.case_id} 交给 ${result.assignee.name}。${proposal.unresolved_items}`;
+    button.className = "button"; button.textContent = "确认创建人工交接";
+    button.onclick = async () => {
+      button.disabled = true;
+      try {
+        const handoff = await api(`/api/returns/${encodeURIComponent(proposal.case_id)}/handoffs`, { assignee_id: proposal.assignee_id, unresolved_items: proposal.unresolved_items });
+        button.textContent = `已创建 ${handoff.id}`; toast("人工交接已创建，等待指定人员确认接手");
+      } catch (error) { toast(error.message, true); button.disabled = false; }
+    };
+    card.append(description, button); message.append(card);
+  }
+  $("#chat-messages").append(message); message.scrollIntoView({ block: "nearest" });
+  return message;
+}
+
+/** 无入参，读取本人的会话列表；对话内容只有点击后才读取。 */
+async function renderConversations() {
+  const rows = await api("/api/agent/conversations");
+  $("#conversation-list").replaceChildren();
+  if (!rows.length) { $("#conversation-list").textContent = "还没有对话，发送问题开始。"; return; }
+  for (const row of rows) {
+    const button = document.createElement("button"); button.className = `conversation ${row.id === chat.conversation ? "active" : ""}`; button.textContent = row.title;
+    button.onclick = () => { if (chat.pending) return; run(async () => { const messages = await api(`/api/agent/conversations/${row.id}`); chat.conversation = row.id; $("#chat-messages").replaceChildren(); for (const item of messages) appendChat(item.role, item.content, item.trace); await renderConversations(); }); };
+    $("#conversation-list").append(button);
+  }
+}
+
+/** 输入表单事件，调用真实模型并显示工具轨迹；失败时明确展示错误，可重试。 */
+async function sendChat(event) {
+  event.preventDefault();
+  if (chat.pending) return;
+  const message = $("#chat-input").value.trim(); if (!message) return;
+  chat.pending = true; $("#chat-submit").disabled = true; $("#new-chat").disabled = true;
+  $(".chat-welcome")?.remove(); appendChat("user", message); $("#chat-input").value = "";
+  const progress = appendChat("assistant", "正在调用模型与业务资料工具，请稍候…");
+  try {
+    const data = await api("/api/agent/chat", { message, conversation_id: chat.conversation, case_id: $("#agent-case").value || null });
+    chat.conversation = data.conversation_id; progress.remove(); appendChat("assistant", data.answer, data.trace); await renderConversations();
+  } catch (error) { progress.querySelector(".message-text").textContent = error.message; toast(error.message, true); }
+  finally { chat.pending = false; $("#chat-submit").disabled = false; $("#new-chat").disabled = false; }
+}
 if (location.protocol === "file:") { // 本地文件可以展示样式，但浏览器不能通过文件协议调用 FastAPI。
   $("#page-subtitle").textContent = "样式预览已加载。启动项目根目录的 start.command 后，请通过本地服务地址使用完整功能。"; // 说明需要服务入口。
   $("#detail").innerHTML = '<div class="empty"><h2>请从 FastAPI 服务打开工作台</h2><p>双击项目根目录的 start.command 启动服务，再访问启动日志中的地址。</p><p>默认地址：<a href="http://127.0.0.1:8000/">http://127.0.0.1:8000/</a></p></div>'; // 默认地址作为打开入口，端口调整以启动日志为准。

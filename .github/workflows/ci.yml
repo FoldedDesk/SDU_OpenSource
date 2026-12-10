@@ -1,0 +1,32 @@
+name: Verify agent system
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - name: Install locked dependencies
+        run: |
+          python -m pip install uv
+          uv sync --locked
+      - name: Verify auth, tools, access control and business workflow
+        run: |
+          uv run pytest -q
+          uv run ruff check .
+          node --check app/static/app.js
+          node --check app/static/auth.js
+          uv run python scripts/verify_demo.py
+      - name: Verify container build
+        run: docker build --tag guixu-agent:ci .

@@ -3,7 +3,7 @@
 <head> <!-- 页面元信息。 -->
   <meta charset="utf-8"> <!-- 支持中文资料。 -->
   <meta name="viewport" content="width=device-width, initial-scale=1"> <!-- 适配小屏。 -->
-  <title>归序 · 退货协同工作台</title> <!-- 演示产品名称。 -->
+  <title>归序 · 退货售后智能体</title> <!-- 系统名称。 -->
   <link rel="stylesheet" href="./style.css"> <!-- 相对路径同时支持服务页面与本地文件预览。 -->
   <script src="./app.js" defer></script> <!-- 与 HTML 同目录，避免 file 模式解析到文件系统根目录。 -->
 </head> <!-- 元信息结束。 -->
@@ -12,19 +12,27 @@
     <div class="brand"><span class="brand-mark">↶</span><div>归序<span class="brand-sub">RETURNS WORKSPACE</span></div></div> <!-- 品牌。 -->
     <div class="workspace-label">万象优选 / 服饰试点</div> <!-- 单品类合成工作区。 -->
     <nav aria-label="工作台导航"> <!-- 可访问导航。 -->
-      <button class="nav active" data-tab="returns">◫ <span>退货状态</span></button> <!-- 只读业务状态。 -->
+      <button class="nav active" data-tab="agent">✦ <span>智能体助手</span></button> <!-- 登录后的模型与工具工作台。 -->
+      <button class="nav" data-tab="returns">◫ <span>退货状态</span></button> <!-- 只读业务状态。 -->
       <button class="nav internal" data-tab="handoffs">⇄ <span>人工交接</span></button> <!-- 人工接手闭环。 -->
       <button class="nav internal" data-tab="evidence">≡ <span>证据台账</span></button> <!-- 原始访谈依据。 -->
     </nav> <!-- 导航结束。 -->
-    <div class="sidebar-foot"><span class="live-dot"></span> 本地合成演示<br><small>状态解释 · 人工协同 · 全程留痕</small><a href="/docs" target="_blank" rel="noopener">查看 API 文档 ↗</a></div> <!-- 明确运行边界。 -->
+    <div class="sidebar-foot">退货售后智能体<br><small>模型推理 · 受控工具 · 人工确认</small><a href="/docs" target="_blank" rel="noopener">查看 API 文档</a></div> <!-- 明确运行边界。 -->
   </aside> <!-- 侧栏结束。 -->
   <main> <!-- 主工作区。 -->
-    <header class="topbar"><span>售后运营 <span class="muted">/</span> 协同工作台</span><div class="identity"><label for="account">演示身份</label><select id="account" aria-label="切换公开演示身份"></select></div></header> <!-- 服务端演示身份。 -->
+    <header class="topbar"><span>售后运营 <span class="muted">/</span> 智能体工作台</span><div class="identity"><span id="current-user">正在验证登录…</span><button id="logout" class="button secondary">退出登录</button></div></header> <!-- 账号由服务端会话确定。 -->
     <div class="content"> <!-- 可滚动内容。 -->
-      <div class="page-heading"><div><div class="eyebrow">AFTER-SALES OPERATIONS</div><h1 id="page-title">让每一笔退货，进度有据可查。</h1><p id="page-subtitle">签收、验收与退款分别呈现，让下一位接手人清楚该做什么。</p></div><button id="refresh" class="button secondary">↻ 刷新视图</button></div> <!-- 页面说明。 -->
-      <div class="notice"><strong>合成回放</strong><span>使用文档访谈与本地样例进行规则解释；数据有独立同步时间，真实业务指标仍待验证。</span><span class="notice-tag">不执行退款或账号处罚</span></div> <!-- 不把演示当真实集成。 -->
+      <div class="page-heading"><div><div class="eyebrow">AFTER-SALES AGENT</div><h1 id="page-title">查清依据，再决定下一步。</h1><p id="page-subtitle">向智能体描述问题，查询退货资料、分析异常，并准备交给下一位接手人。</p></div><button id="refresh" class="button secondary">刷新视图</button></div> <!-- 页面说明。 -->
+      <div class="notice"><strong>系统 Demo</strong><span>真实调用模型，业务资料为合成样本。每次工具调用可查看，交接由登录用户确认。</span><span class="notice-tag">不执行退款或账号处罚</span></div> <!-- 不把演示当真实集成。 -->
       <section id="metrics" class="metrics" aria-label="当前身份可见数据统计"></section> <!-- 权限过滤后的分母。 -->
-      <section id="returns-panel"> <!-- 退货列表和详情。 -->
+      <section id="agent-panel" aria-label="智能体对话"> <!-- 每个账号独立对话。 -->
+        <div class="section-bar"><h2>智能体助手 <span id="model-name" class="muted"></span></h2><button id="new-chat" class="button secondary">新建对话</button></div>
+        <div class="chat-layout"><aside class="chat-history"><h3>我的对话</h3><div id="conversation-list"></div></aside><div class="chat-main">
+          <div id="chat-messages" class="chat-messages" aria-live="polite"><div class="chat-welcome"><h2>你好，有什么退货问题需要处理？</h2><p>例如：查询 RET-1004 的规则冲突，整理依据并准备人工交接。</p><p class="helper">只查询当前账号有权访问的资料。新注册客户尚未关联订单，可先咨询一般处理流程。</p></div></div>
+          <form id="chat-form" class="chat-form"><label for="agent-case">关联退货单</label><select id="agent-case"><option value="">由智能体按消息查询</option></select><label class="sr-only" for="chat-input">发送给智能体的问题</label><textarea id="chat-input" name="message" rows="3" minlength="1" maxlength="2000" placeholder="描述问题，或输入你要查询的退货单号…" required></textarea><div class="chat-send"><small class="helper">模型建议需结合原始资料复核。</small><button id="chat-submit" class="button">发送给智能体</button></div></form>
+        </div></div>
+      </section>
+      <section id="returns-panel" hidden> <!-- 退货列表和详情。 -->
         <div class="section-bar"><h2>退货单 <span id="case-count" class="count"></span></h2><div class="filters"><input id="search" type="search" placeholder="搜索售后单号、订单或商品" aria-label="搜索退货单"><label><input id="exceptions" type="checkbox"> 仅需人工核对</label></div></div> <!-- 搜索与异常筛选。 -->
         <div class="workspace"><div id="case-list" class="case-list" aria-label="退货单列表"></div><article id="detail" class="detail"><div class="empty">正在读取本地快照…</div></article></div> <!-- 双栏工作台。 -->
       </section> <!-- 退货页结束。 -->

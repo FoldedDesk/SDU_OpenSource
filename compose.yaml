@@ -1,0 +1,19 @@
+services:
+  web:
+    build: .
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - guixu-data:/srv/guixu/data
+    environment:
+      SDU_MODEL_PROVIDER: ${SDU_MODEL_PROVIDER:-ollama}
+      SDU_MODEL_BASE_URL: ${SDU_MODEL_BASE_URL:-http://host.docker.internal:11434}
+      SDU_MODEL_NAME: ${SDU_MODEL_NAME:-qwen3.5:4b}
+      SDU_MODEL_API_KEY: ${SDU_MODEL_API_KEY:-}
+      SDU_PUBLIC_ORIGIN: ${SDU_PUBLIC_ORIGIN:-}
+      SDU_COOKIE_SECURE: ${SDU_COOKIE_SECURE:-false}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+volumes:
+  guixu-data:

@@ -12,7 +12,7 @@ from app.main import create_app  # noqa: E402  # 路径设置后加载应用。
 def verify() -> None:  # 提供可直接运行的自测入口。
     """无入参，验证正常、异常、权限及人工交接；失败断言并返回非零状态。""" # 中文契约。
     with TemporaryDirectory(prefix="sdu-returns-verify-") as temp:  # 不污染已有快照和审计。
-        with TestClient(create_app(Path(temp) / "verify.sqlite3")) as client:  # 启动完整应用生命周期。
+        with TestClient(create_app(Path(temp) / "verify.sqlite3", allow_demo_tokens=True)) as client:  # 隔离验证中显式启用夹具。
             support = {"Authorization": "Bearer demo-support"}  # 公开合成岗位。
             risk = {"Authorization": "Bearer demo-risk"}  # 指定专业接手人。
             customer = {"Authorization": "Bearer demo-customer-b"}  # 校验客户访问边界。

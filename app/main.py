@@ -11,6 +11,8 @@ from fastapi.security import HTTPAuthorizationCredentials  # 类型化 Bearer �
 from fastapi.staticfiles import StaticFiles  # 本地 CSS 与 JavaScript。
 from starlette.exceptions import HTTPException  # 统一 404 和 405。
 
+from app.agent import Agent, ChatInput  # 真实模型与受权限约束的工具循环。
+from app.auth import Auth, LoginInput, RegisterInput, check_origin  # 账号与可撤销会话。
 from app.core import (  # 导入统一契约和配置。
     ROOT,  # 仓库资源路径。
     Account,  # 不含凭证的身份。
@@ -35,9 +37,10 @@ def current_actor(request: Request, credentials: Annotated[HTTPAuthorizationCred
 Actor = Annotated[Account, Depends(current_actor)]  # 所有业务路由使用相同认证依赖。
 
 
-def create_app(database_path: Path | None = None, config_path: Path | None = None) -> FastAPI:  # 构造可测试应用。
+def create_app(database_path: Path | None = None, config_path: Path | None = None, *, allow_demo_tokens: bool = False) -> FastAPI:  # 构造可测试应用。
     """输入可选隔离数据库与配置路径，返回应用；非法配置或初始化失败时终止启动。""" # 中文契约。
     config = load_config(config_path)  # 配置统一来自 YAML。
+    config["auth"]["allow_demo_tokens"] = allow_demo_tokens  # 旧公开 token 默认失效，只供隔离回归显式启用。
     database = database_path or ROOT / config["app"]["database"]  # 测试使用临时文件，演示使用持久化库。
     store = Store(database)  # 创建独立连接的存储实例。
 
@@ -46,12 +49,89 @@ def create_app(database_path: Path | None = None, config_path: Path | None = Non
         """输入应用，初始化幂等样例；失败则不提供部分可用的服务。""" # 中文契约。
         store.initialize(config)  # 重启不覆盖快照或交接。
         application.state.service = Service(store, config)  # 证据和业务服务统一就绪。
+        application.state.auth = Auth(store, config)  # 密码校验和 cookie 都由后端处理。
+        application.state.auth.initialize()  # 幂等初始化账号与服务端会话。
+        application.state.agent = Agent(application.state.service, config)  # 连接真实模型。
+        application.state.agent.initialize()  # 对话按当前登录用户隔离。
         yield  # 无需保留持久化数据库连接。
 
-    application = FastAPI(title=config["app"]["title"], version="0.1.0", lifespan=lifespan,  # OpenAPI 元信息。
-                          description="基于仓库 docs 的本地合成回放。规则解释、异常转人工、交接确认和审计；不连接真实 OMS/WMS，不执行退款。")  # 明确实现范围。
+    application = FastAPI(title=config["app"]["title"], version="0.2.0", lifespan=lifespan,  # OpenAPI 元信息。
+                          description="注册登录、真实模型工具调用、只读退货查询、人工交接与审计。业务数据为合成样本，不执行退款。")  # 明确实现范围。
     application.state.config = config  # 身份映射由服务端维护。
     application.mount("/static", StaticFiles(directory=ROOT / "app/static"), name="static")  # 所有前端资源本地提供。
+
+    @application.middleware("http")
+    async def session_guard(request: Request, call_next):
+        """保护同源写入并防止认证数据被缓存；跨站请求返回统一 403。"""
+        try:
+            check_origin(request)
+        except DomainError as exc:
+            return JSONResponse(envelope(code=exc.code, message=exc.message), status_code=exc.status)
+        response = await call_next(request)
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["Referrer-Policy"] = "same-origin"
+        if request.url.path.startswith("/api/"):
+            response.headers["Cache-Control"] = "no-store"
+        return response
+
+    def session_response(request: Request, actor: Account, token: str):
+        """返回公开身份并设置 HttpOnly Cookie，撤销登录前的旧会话；不把 token 交给脚本。"""
+        request.app.state.auth.logout(request.cookies.get("guixu_session"))
+        response = JSONResponse(envelope(actor.model_dump()))
+        response.set_cookie("guixu_session", token, httponly=True, secure=config["auth"]["cookie_secure"],
+                            samesite="lax", max_age=config["auth"]["session_hours"] * 3600, path="/")
+        return response
+
+    @application.post("/api/auth/register", tags=["账号"])
+    def register(body: RegisterInput, request: Request):
+        """注册客户账号并登录；角色及订单归属由服务端分配。"""
+        actor, token = request.app.state.auth.register(body, request)
+        return session_response(request, actor, token)
+
+    @application.post("/api/auth/login", tags=["账号"])
+    def login(body: LoginInput, request: Request):
+        """校验账号密码并轮换会话；错误凭证不暴露账号是否存在。"""
+        actor, token = request.app.state.auth.login(body, request)
+        return session_response(request, actor, token)
+
+    @application.post("/api/auth/logout", tags=["账号"])
+    def logout(request: Request):
+        """撤销当前会话并清除 Cookie；重复退出幂等成功。"""
+        request.app.state.auth.logout(request.cookies.get("guixu_session"))
+        response = JSONResponse(envelope({"logged_out": True}))
+        response.delete_cookie("guixu_session", path="/")
+        return response
+
+    @application.get("/api/auth/session", tags=["账号"])
+    def session(actor: Actor):
+        """返回当前登录身份；未登录或会话到期返回 401。"""
+        return envelope(actor.model_dump())
+
+    @application.get("/api/accounts", tags=["账号"])
+    def accounts(request: Request, actor: Actor):
+        """内部用户读取公开接手人资料；客户只能获得本人身份，绝不返回密码或 token。"""
+        rows = request.app.state.service.accounts.values() if actor.role in STAFF else [actor]
+        return envelope([account.model_dump() for account in rows])
+
+    @application.get("/api/agent/status", tags=["智能体"])
+    def agent_status(actor: Actor):
+        """返回模型名称与可用工具列表；不暴露模型地址、密钥或系统提示词。"""
+        return envelope({"provider": config["agent"]["provider"], "model": config["agent"]["model"], "execution": "live_model"})
+
+    @application.post("/api/agent/chat", tags=["智能体"])
+    def agent_chat(body: ChatInput, request: Request, actor: Actor):
+        """提交当前用户消息，真实调用模型和工具；业务写操作仍须本人确认。"""
+        return envelope(request.app.state.agent.chat(body, actor))
+
+    @application.get("/api/agent/conversations", tags=["智能体"])
+    def agent_conversations(request: Request, actor: Actor):
+        """读取本人会话列表；不允许客户端修改所有者条件。"""
+        return envelope(request.app.state.agent.conversations(actor))
+
+    @application.get("/api/agent/conversations/{conversation_id}", tags=["智能体"])
+    def agent_history(conversation_id: str, request: Request, actor: Actor):
+        """返回本人会话消息及工具轨迹；越权会话统一返回 404。"""
+        return envelope(request.app.state.agent.history(conversation_id, actor))
 
     @application.exception_handler(DomainError)  # 业务错误统一响应。
     async def domain_error(request: Request, exc: DomainError):  # 处理可公开的业务失败。
@@ -90,7 +170,9 @@ def create_app(database_path: Path | None = None, config_path: Path | None = Non
     @application.get("/api/demo/accounts", tags=["演示身份"])  # 本地公开合成账户。
     def demo_accounts():  # 这些凭证只是公开演示夹具。
         """无入参，返回配置中的公开演示身份；只用于本机合成资料演示。""" # 中文契约。
-        return envelope(dict(notice="公开合成演示账户，非生产认证", accounts=config["accounts"]))  # 不涉及真实用户密钥。
+        if not config["auth"]["allow_demo_tokens"]:
+            raise DomainError(404, "NOT_FOUND", "请使用账号注册登录")  # 真实账号模式不向访客提供岗位凭证。
+        return envelope(dict(notice="仅隔离回归测试使用", accounts=config["accounts"]))
 
     @application.get("/api/me", tags=["演示身份"])  # 验证身份。
     def me(actor: Actor):  # 返回不含 token 的公开字段。

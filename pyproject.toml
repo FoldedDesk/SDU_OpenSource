@@ -1,12 +1,14 @@
 [project] # 项目元信息。
 name = "sdu-returns-demo" # 本地演示包名。
-version = "0.1.0" # 原型版本。
+version = "0.2.0" # 真实账号与模型智能体版本。
 description = "基于访谈证据的退货验收与售后协同 FastAPI Demo" # 项目用途。
 requires-python = ">=3.11" # 使用现代类型标注。
 dependencies = [ # 仅引入运行接口所需的依赖。
   "fastapi>=0.115,<1", # Web API 与参数校验。
   "uvicorn>=0.30,<1", # ASGI 本地服务。
   "pyyaml>=6,<7", # 读取统一配置。
+  "pwdlib[argon2]>=0.3,<1",
+  "httpx>=0.28,<1",
 ] # 运行依赖结束。
 
 [dependency-groups] # 本地开发工具。

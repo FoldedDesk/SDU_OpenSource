@@ -1,4 +1,5 @@
 """配置、响应与基于服务端身份的演示权限。""" # 模块用途。
+import os  # 读取部署环境覆盖，不向客户端返回密钥。
 from pathlib import Path  # 处理仓库相对路径。
 from typing import Any  # 表达统一响应中的结构化数据。
 
@@ -45,6 +46,14 @@ class ResolutionInput(BaseModel):  # 人工处理只写协同记录。
 def load_config(path: Path | None = None) -> dict:  # 读取统一配置。
     """输入可选 YAML 路径，返回配置；缺失文件或非法配置直接启动失败。""" # 中文契约。
     config = yaml.safe_load((path or ROOT / "config.yaml").read_text(encoding="utf-8"))  # 不执行 YAML 对象。
+    for key, variable in (("provider", "SDU_MODEL_PROVIDER"), ("base_url", "SDU_MODEL_BASE_URL"), ("model", "SDU_MODEL_NAME")):
+        if os.environ.get(variable):
+            config["agent"][key] = os.environ[variable]
+    config["auth"]["public_origin"] = os.environ.get("SDU_PUBLIC_ORIGIN", config["auth"]["public_origin"]).rstrip("/")
+    if os.environ.get("SDU_COOKIE_SECURE"):
+        config["auth"]["cookie_secure"] = os.environ["SDU_COOKIE_SECURE"].lower() == "true"
+    if config["agent"]["provider"] not in {"ollama", "openai"}:
+        raise ValueError("模型 provider 只能为 ollama 或 openai")
     if config["app"]["engine"] != "evidence_rules":  # 原型仅提供明确声明的规则引擎。
         raise ValueError("demo 只支持 evidence_rules 引擎")  # 避免误称已连接真实模型。
     ids = [account["id"] for account in config["accounts"]]  # 检查身份编号唯一。
@@ -61,11 +70,14 @@ def envelope(data: Any = None, *, code: str = "", message: str = "") -> dict:  #
 
 def authenticate(request: Request, credentials: HTTPAuthorizationCredentials | None) -> Account:  # 解析身份。
     """输入请求与凭证，返回配置中的身份；凭证无效返回 401。""" # 中文契约。
-    if credentials and credentials.scheme.lower() == "bearer":  # 权限只依赖服务端凭证映射。
+    session = request.cookies.get("guixu_session")
+    if session:
+        return request.app.state.auth.actor(session)  # 浏览器身份只由服务端账号与会话表确定。
+    if request.app.state.config["auth"].get("allow_demo_tokens") and credentials and credentials.scheme.lower() == "bearer":  # 仅隔离回归测试显式启用旧夹具。
         for account in request.app.state.config["accounts"]:  # 从配置查找身份，不信任客户端角色。
             if account["token"] == credentials.credentials:  # 演示凭证对应唯一配置身份。
                 return Account.model_validate(account)  # 丢弃 token，避免进入审计或响应。
-    raise DomainError(401, "UNAUTHENTICATED", "请使用 config.yaml 中的本地演示凭证")  # 统一拒绝未认证访问。
+    raise DomainError(401, "UNAUTHENTICATED", "请先登录")  # 默认拒绝公开演示 token。
 
 
 def require_role(account: Account, roles: set[str]) -> None:  # 显式保护写入边界。
