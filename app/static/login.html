@@ -8,5 +8,6 @@
       <form id="auth-form"><label for="username">用户名</label><input id="username" name="username" autocomplete="username" pattern="[A-Za-z0-9][A-Za-z0-9_.-]{2,63}" minlength="3" maxlength="64" placeholder="3–64 位字母、数字、点或下划线" required><div id="name-field" hidden><label for="display-name">显示名称</label><input id="display-name" name="name" autocomplete="name" maxlength="40"></div><label for="password">密码</label><input id="password" name="password" type="password" autocomplete="current-password" minlength="10" maxlength="128" placeholder="至少 10 个字符" required><p id="auth-error" role="alert" hidden></p><button id="auth-submit" class="button" type="submit">登录工作台</button></form>
       <p class="helper auth-footnote">注册账号为客户角色，订单和对话按账号隔离。内部岗位由系统管理员分配。</p>
     </section>
+    <section id="demo-accounts" class="demo-catalog" hidden aria-labelledby="demo-title"><div class="demo-heading"><h2 id="demo-title">不同角色，独立体验账号</h2><p>以下为公开合成演示账号。选择“填入登录”后即可进入对应岗位工作台。</p></div><div id="demo-account-list" class="demo-account-grid"></div></section>
   </main>
 </body></html>

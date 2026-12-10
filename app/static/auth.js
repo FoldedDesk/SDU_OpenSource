@@ -28,3 +28,26 @@ field("auth-form").onsubmit = async event => {
   finally { field("auth-submit").disabled = false; }
 };
 fetch("/api/auth/session", { credentials: "same-origin" }).then(response => { if (response.ok) location.replace("./index.html"); }).catch(() => {});
+
+/** 读取显式启用的角色体验账号，安全展示各自凭证；未启用时保留普通注册登录。 */
+async function loadDemoAccounts() {
+  try {
+    const response = await fetch("/api/auth/demo-accounts", { credentials: "same-origin" });
+    if (!response.ok) return;
+    const payload = await response.json(), data = payload.data;
+    if (!payload.ok || !data.enabled || !data.accounts.length) return;
+    for (const account of data.accounts) {
+      const card = document.createElement("article"), title = document.createElement("h3"), person = document.createElement("p"), credentials = document.createElement("dl"), button = document.createElement("button");
+      card.className = "demo-account"; card.dataset.account = account.username;
+      title.textContent = account.label; person.textContent = account.name;
+      for (const [name, value] of [["用户名", account.username], ["密码", account.password]]) {
+        const label = document.createElement("dt"), content = document.createElement("dd"); label.textContent = name; content.textContent = value; credentials.append(label, content);
+      }
+      button.className = "button secondary"; button.type = "button"; button.textContent = "填入登录";
+      button.onclick = () => { switchMode(false); field("username").value = account.username; field("password").value = account.password; field("auth-form").scrollIntoView({ behavior: "smooth", block: "center" }); field("auth-submit").focus({ preventScroll: true }); };
+      card.append(title, person, credentials, button); field("demo-account-list").append(card);
+    }
+    field("demo-accounts").hidden = false;
+  } catch { /* 体验账号服务不可用时，已有账号仍可正常登录或注册。 */ }
+}
+loadDemoAccounts();

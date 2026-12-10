@@ -55,8 +55,8 @@ def create_app(database_path: Path | None = None, config_path: Path | None = Non
         application.state.agent.initialize()  # 对话按当前登录用户隔离。
         yield  # 无需保留持久化数据库连接。
 
-    application = FastAPI(title=config["app"]["title"], version="0.2.0", lifespan=lifespan,  # OpenAPI 元信息。
-                          description="注册登录、真实模型工具调用、只读退货查询、人工交接与审计。业务数据为合成样本，不执行退款。")  # 明确实现范围。
+    application = FastAPI(title=config["app"]["title"], version="0.3.0", lifespan=lifespan,  # OpenAPI 元信息。
+                          description="注册登录、角色体验账号、RAG 知识检索与原文引用、现有模型生成、人工交接及审计。业务数据为合成样本，不执行退款。")  # 明确实现范围。
     application.state.config = config  # 身份映射由服务端维护。
     application.mount("/static", StaticFiles(directory=ROOT / "app/static"), name="static")  # 所有前端资源本地提供。
 
@@ -107,6 +107,11 @@ def create_app(database_path: Path | None = None, config_path: Path | None = Non
         """返回当前登录身份；未登录或会话到期返回 401。"""
         return envelope(actor.model_dump())
 
+    @application.get("/api/auth/demo-accounts", tags=["账号"])
+    def public_demo_accounts(request: Request):
+        """登录/注册页展示公开合成角色凭证；演示模式关闭时返回空列表。"""
+        return envelope(request.app.state.auth.demo_accounts())
+
     @application.get("/api/accounts", tags=["账号"])
     def accounts(request: Request, actor: Actor):
         """内部用户读取公开接手人资料；客户只能获得本人身份，绝不返回密码或 token。"""
@@ -114,9 +119,9 @@ def create_app(database_path: Path | None = None, config_path: Path | None = Non
         return envelope([account.model_dump() for account in rows])
 
     @application.get("/api/agent/status", tags=["智能体"])
-    def agent_status(actor: Actor):
+    def agent_status(request: Request, actor: Actor):
         """返回模型名称与可用工具列表；不暴露模型地址、密钥或系统提示词。"""
-        return envelope({"provider": config["agent"]["provider"], "model": config["agent"]["model"], "execution": "live_model"})
+        return envelope({"provider": config["agent"]["provider"], "model": config["agent"]["model"], "execution": "live_model", **request.app.state.agent.knowledge.status(actor)})
 
     @application.post("/api/agent/chat", tags=["智能体"])
     def agent_chat(body: ChatInput, request: Request, actor: Actor):
@@ -165,7 +170,7 @@ def create_app(database_path: Path | None = None, config_path: Path | None = Non
     @application.get("/api/health", tags=["系统"])  # 启动自检。
     def health():  # 不暴露数据库路径或身份配置。
         """无入参，返回服务状态；数据库在 lifespan 中已经初始化。""" # 中文契约。
-        return envelope(dict(status="ok", mode="synthetic_demo", engine=config["app"]["engine"]))  # 明确合成运行模式。
+        return envelope(dict(status="ok", mode="synthetic_demo", engine="rag", retrieval="bm25", model=config["agent"]["model"], rules_engine=config["app"]["engine"]))  # 明确 RAG 与业务规则各自职责。
 
     @application.get("/api/demo/accounts", tags=["演示身份"])  # 本地公开合成账户。
     def demo_accounts():  # 这些凭证只是公开演示夹具。

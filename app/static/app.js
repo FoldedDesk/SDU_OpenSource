@@ -94,7 +94,7 @@ async function boot() { // 验证登录后加载智能体工作台。
   const [accounts, model] = await Promise.all([api("/api/accounts"), api("/api/agent/status")]);
   state.accounts = accounts;
   $("#current-user").textContent = `${state.actor.name} · ${state.actor.label}`;
-  $("#model-name").textContent = ` / ${model.model}`;
+  $("#model-name").textContent = ` / RAG · ${model.model}`;
   document.querySelectorAll(".internal").forEach(node => { node.hidden = state.actor.role === "customer"; });
   $("#logout").onclick = event => run(async () => { await api("/api/auth/logout", {}); location.replace("./login.html"); }, event.currentTarget); // 服务端撤销会话。
   $("#case-list").onclick = event => { const row = event.target.closest("[data-case]"); if (!row) return; state.selected = row.dataset.case; $("#case-list").innerHTML = state.items.map(caseRow).join(""); renderDetail(state.items.find(item => item.case.id === state.selected)); }; // 选择已授权列表项。
@@ -116,6 +116,18 @@ function appendChat(role, content, trace = []) {
   const label = document.createElement("strong"); label.textContent = role === "user" ? "你" : "归序智能体";
   const text = document.createElement("div"); text.className = "message-text"; text.textContent = content;
   message.append(label, text);
+  const retrieval = trace.find(item => item.tool === "retrieve_knowledge" && item.status === "ok");
+  if (retrieval) {
+    const sources = document.createElement("div"); sources.className = "rag-sources";
+    const heading = document.createElement("strong"); heading.textContent = "知识库检索依据"; sources.append(heading);
+    if (!retrieval.result.citations.length) { const empty = document.createElement("p"); empty.textContent = "知识库未找到相关依据；具体业务事实以已授权的订单资料为准。"; sources.append(empty); }
+    for (const source of retrieval.result.citations) {
+      const details = document.createElement("details"), summary = document.createElement("summary"), quote = document.createElement("blockquote"), location = document.createElement("small");
+      summary.textContent = `[${source.citation}] ${source.heading}`; quote.textContent = source.text; location.textContent = `${source.source} · 第 ${source.line} 行`;
+      details.append(summary, location, quote); sources.append(details);
+    }
+    message.append(sources);
+  }
   if (trace.length) {
     const details = document.createElement("details"), summary = document.createElement("summary"), pre = document.createElement("pre");
     summary.textContent = `查看 ${trace.length} 次工具调用与原始依据`;
@@ -158,7 +170,7 @@ async function sendChat(event) {
   const message = $("#chat-input").value.trim(); if (!message) return;
   chat.pending = true; $("#chat-submit").disabled = true; $("#new-chat").disabled = true;
   $(".chat-welcome")?.remove(); appendChat("user", message); $("#chat-input").value = "";
-  const progress = appendChat("assistant", "正在调用模型与业务资料工具，请稍候…");
+  const progress = appendChat("assistant", "正在检索知识库，并用现有模型整理回答…");
   try {
     const data = await api("/api/agent/chat", { message, conversation_id: chat.conversation, case_id: $("#agent-case").value || null });
     chat.conversation = data.conversation_id; progress.remove(); appendChat("assistant", data.answer, data.trace); await renderConversations();

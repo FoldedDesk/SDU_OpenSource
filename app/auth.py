@@ -35,21 +35,50 @@ class Auth:
         self.store, self.config = store, config
         self.hasher = PasswordHash.recommended()
         self.dummy_hash = self.hasher.hash(secrets.token_urlsafe(24))
+        self.demo_catalog = []
 
     def initialize(self):
-        """幂等创建账号表；仅设置了服务端环境变量时初始化演示岗位密码。"""
+        """幂等创建账号表；显式演示模式下初始化独立公开凭证，兼容旧环境变量初始化。"""
         with self.store.connection() as conn:
             conn.execute("CREATE TABLE IF NOT EXISTS users (id TEXT PRIMARY KEY, username TEXT UNIQUE NOT NULL, name TEXT NOT NULL, role TEXT NOT NULL, label TEXT NOT NULL, password_hash TEXT NOT NULL, created_at TEXT NOT NULL)")
             conn.execute("CREATE TABLE IF NOT EXISTS sessions (token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id), expires_at TEXT NOT NULL)")
             conn.execute("CREATE INDEX IF NOT EXISTS sessions_expiry ON sessions(expires_at)")
             conn.execute("CREATE TABLE IF NOT EXISTS auth_attempts (bucket TEXT NOT NULL, created_at TEXT NOT NULL)")
             conn.execute("CREATE INDEX IF NOT EXISTS attempts_bucket ON auth_attempts(bucket, created_at)")
+            conn.execute("CREATE TABLE IF NOT EXISTS public_demo_users (user_id TEXT PRIMARY KEY REFERENCES users(id))")
+        if self.config["auth"]["demo_accounts_enabled"]:
+            self.initialize_demo_accounts()
+        else:
+            with self.store.connection() as conn:
+                conn.execute("DELETE FROM sessions WHERE user_id IN (SELECT user_id FROM public_demo_users)")
         password = os.environ.get(self.config["auth"]["demo_password_env"])
         if password:
             if len(password) < 10:
                 raise ValueError("演示岗位密码至少 10 个字符")
             for account in self.config["accounts"]:
                 self.create_user(account["id"], password, Account.model_validate(account), skip_existing=True)
+
+    def initialize_demo_accounts(self):
+        """显式演示模式下创建各岗位独立凭证；已有账号密码不一致时保留原账号，不公开其密码。"""
+        passwords = self.config["auth"]["demo_passwords"]
+        values = [passwords[account["id"]] for account in self.config["accounts"]]
+        if len(values) != len(set(values)) or any(not 10 <= len(value) <= 128 for value in values):
+            raise ValueError("各角色演示密码必须独立且为 10–128 字符")
+        for account in self.config["accounts"]:
+            actor, password = Account.model_validate(account), passwords[account["id"]]
+            self.create_user(actor.id, password, actor, skip_existing=True)
+            with self.store.connection() as conn:
+                row = conn.execute("SELECT * FROM users WHERE username=?", (actor.id,)).fetchone()
+            if not row or row["id"] != actor.id or row["role"] != actor.role or not self.hasher.verify(password, row["password_hash"]):
+                continue  # 不重置或公开管理员自行创建的真实密码。
+            with self.store.connection() as conn:
+                conn.execute("INSERT OR IGNORE INTO public_demo_users VALUES (?)", (actor.id,))
+            self.demo_catalog.append({**actor.model_dump(), "username": actor.id, "password": password})
+
+    def demo_accounts(self) -> dict:
+        """返回显式启用的公开角色体验账号；默认关闭时不暴露账号密码。"""
+        enabled = self.config["auth"]["demo_accounts_enabled"]
+        return {"enabled": enabled, "accounts": [dict(account) for account in self.demo_catalog] if enabled else []}
 
     def create_user(self, username: str, password: str, actor: Account, *, skip_existing: bool = False):
         """输入可信岗位或注册客户，创建账号；重复用户名返回 409，不覆盖原密码。"""
@@ -93,9 +122,9 @@ class Auth:
         """核验用户名与 Argon2 密码，返回公开身份与新会话；失败统一返回 401。"""
         self.limit(request, "login")
         with self.store.connection() as conn:
-            row = conn.execute("SELECT * FROM users WHERE username=?", (body.username.lower(),)).fetchone()
+            row = conn.execute("SELECT users.*,public_demo_users.user_id AS public_demo FROM users LEFT JOIN public_demo_users ON users.id=public_demo_users.user_id WHERE username=?", (body.username.lower(),)).fetchone()
         valid = self.hasher.verify(body.password, row["password_hash"] if row else self.dummy_hash)
-        if not row or not valid:
+        if not row or not valid or (row["public_demo"] and not self.config["auth"]["demo_accounts_enabled"]):
             raise DomainError(401, "INVALID_CREDENTIALS", "用户名或密码错误")
         actor = Account.model_validate(dict(row))
         return actor, self.new_session(actor.id)
@@ -113,9 +142,9 @@ class Auth:
         """按有效会话恢复服务端账号；过期、伪造及已退出的会话返回 401。"""
         if token:
             with self.store.connection() as conn:
-                row = conn.execute("SELECT users.* FROM sessions JOIN users ON users.id=sessions.user_id WHERE token_hash=? AND expires_at>?",
+                row = conn.execute("SELECT users.*,public_demo_users.user_id AS public_demo FROM sessions JOIN users ON users.id=sessions.user_id LEFT JOIN public_demo_users ON users.id=public_demo_users.user_id WHERE token_hash=? AND expires_at>?",
                                    (hashlib.sha256(token.encode()).hexdigest(), now_utc().isoformat())).fetchone()
-            if row:
+            if row and (not row["public_demo"] or self.config["auth"]["demo_accounts_enabled"]):
                 return Account.model_validate(dict(row))
         raise DomainError(401, "UNAUTHENTICATED", "请先登录")
 

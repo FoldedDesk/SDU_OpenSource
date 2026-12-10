@@ -3,7 +3,7 @@ app: # 服务配置，全部为本地合成演示用途。
   host: 127.0.0.1 # 默认仅监听本机。
   port: 8000 # 默认演示端口。
   database: data/demo.sqlite3 # 相对于仓库根目录的数据库。
-  engine: evidence_rules # 使用可复现规则，不调用外部大模型。
+  engine: evidence_rules # 业务事实校验引擎；RAG 生成复用 agent 段配置的现有模型。
 pilot: # 尚待真实业务确认的演示约定。
   category: 服饰 # 单品类试点样例。
   snapshot_max_age_hours: 12 # 每天两次更新的演示周期。
@@ -21,12 +21,31 @@ accounts: # 公开的演示凭证；仅用于本机合成数据，不是真实�
   - {id: supervisor, name: 叶书, role: supervisor, label: 消费者服务主管, token: demo-supervisor} # 服务岗位。
   - {id: customer-a, name: 演示客户甲, role: customer, label: 客户甲, token: demo-customer-a} # 仅能查看本人订单。
   - {id: customer-b, name: 演示客户乙, role: customer, label: 客户乙, token: demo-customer-b} # 用于验证订单隔离。
-auth: # 密码不写入配置；普通注册只能创建独立客户。
+auth: # 真实用户密码只存哈希；下方公开预置密码仅用于显式启用的合成 Demo。
   session_hours: 24 # 会话到期后必须重新登录。
   attempts_per_15_minutes: 20 # 每个来源每类认证操作的短时上限。
   demo_password_env: SDU_DEMO_PASSWORD # 显式设置后首次创建八个合成岗位账号。
   cookie_secure: false # 本机 HTTP 联调；公网 HTTPS 部署设为 true。
   public_origin: "" # 公网部署填写完整 HTTPS 来源，用于 CSRF 来源校验。
+  demo_accounts_enabled: false # 通过 SDU_ENABLE_DEMO_ACCOUNTS=true 开启公开合成角色体验。
+  demo_passwords: # 公开演示账号密码，不是生产密钥；关闭演示模式后这些账号不能登录。
+    support: GuiXu-Support-2026!
+    inspector: GuiXu-Inspect-2026!
+    manager: GuiXu-Manager-2026!
+    engineer: GuiXu-Engineer-2026!
+    risk: GuiXu-Risk-2026!
+    supervisor: GuiXu-Supervisor-2026!
+    customer-a: GuiXu-CustomerA-2026!
+    customer-b: GuiXu-CustomerB-2026!
+rag: # 词项检索不需要嵌入或重排模型，生成复用 agent 中的现有模型。
+  top_k: 4 # 每轮最多提供四段原文，来源随对话留痕。
+  chunk_chars: 700 # 长段落按字符分块。
+  overlap_chars: 100 # 保留相邻窗口上下文。
+  customer_sources: [docs/退货售后知识库.md] # 客户只能检索一般流程。
+  staff_sources: # 不把开发提示词、财务报价或未授权资料纳入知识库。
+    - docs/ecommerce-returns-fde-training.md
+    - docs/退货验收与售后协同-业务挖掘报告.md
+    - docs/退货验收与售后协同-现场调研报告.md
 agent: # 真实模型驱动的工具调用，保留只读事实和人工签核边界。
   provider: ollama # 可选 ollama 或 openai；后者为兼容 API。
   base_url: http://127.0.0.1:11434 # 可通过 SDU_MODEL_BASE_URL 覆盖。

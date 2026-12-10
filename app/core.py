@@ -52,6 +52,8 @@ def load_config(path: Path | None = None) -> dict:  # 读取统一配置。
     config["auth"]["public_origin"] = os.environ.get("SDU_PUBLIC_ORIGIN", config["auth"]["public_origin"]).rstrip("/")
     if os.environ.get("SDU_COOKIE_SECURE"):
         config["auth"]["cookie_secure"] = os.environ["SDU_COOKIE_SECURE"].lower() == "true"
+    if os.environ.get("SDU_ENABLE_DEMO_ACCOUNTS"):
+        config["auth"]["demo_accounts_enabled"] = os.environ["SDU_ENABLE_DEMO_ACCOUNTS"].lower() == "true"
     if config["agent"]["provider"] not in {"ollama", "openai"}:
         raise ValueError("模型 provider 只能为 ollama 或 openai")
     if config["app"]["engine"] != "evidence_rules":  # 原型仅提供明确声明的规则引擎。

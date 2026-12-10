@@ -7,7 +7,7 @@ RUN uv sync --frozen --no-dev
 RUN useradd --create-home --uid 10001 guixu && mkdir data && chown guixu:guixu data
 COPY app ./app
 COPY scripts/create_user.py ./scripts/create_user.py
-COPY docs/ecommerce-returns-fde-training.md ./docs/ecommerce-returns-fde-training.md
+COPY docs/*.md ./docs/
 COPY config.yaml ./config.yaml
 USER guixu
 EXPOSE 8000

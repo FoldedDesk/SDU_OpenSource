@@ -1,6 +1,6 @@
 # 归序 · 退货验收与售后协调智能体
 
-FastAPI + SQLite + 真实模型工具调用。包含注册登录、独立会话、智能体对话、退货查询、异常核对、人工交接、本人签核和审计。保留 docs 中的 9 个合成场景及 36 条访谈依据，未连接真实 OMS/WMS。
+FastAPI + SQLite + RAG。先检索 docs 知识库，再由已有的 `qwen3.5:4b` 基于原文回答并标注来源，检索采用本地 BM25，不加载额外嵌入模型、重排模型或其他生成模型。包含注册登录、角色体验账号、独立对话、退货查询、人工交接与审计，业务仍使用合成样本。
 
 ## 启动
 
@@ -15,7 +15,26 @@ uv run python -m app
 
 打开 [http://127.0.0.1:8000](http://127.0.0.1:8000)，先登录或注册。macOS 也可用 `start.command` 启动。新注册账号固定为独立客户，不会自动绑定其他客户的演示订单；内部岗位由管理员在服务器上通过 `create_user.py` 创建。
 
-要体验多岗位交接，可分别创建 `support` 和 `risk` 账号。仅在本机合成演示时，也可显式设置 `SDU_DEMO_PASSWORD` 环境变量，在首次启动时创建八个预置账号；密码至少 10 字符，不设置该变量则不会创建预置密码。重启不覆盖已有账号密码。
+## 各角色体验账号
+
+登录页和注册页共用角色体验区，每个角色都有独立用户名与密码，点击“填入登录”即可使用。macOS `start.command` 默认启用该演示区，也可手动启动：
+
+```bash
+SDU_ENABLE_DEMO_ACCOUNTS=true uv run python -m app
+```
+
+| 角色 | 用户名 | 公开演示密码 |
+| --- | --- | --- |
+| 售后工单员 | `support` | `GuiXu-Support-2026!` |
+| 退货质检员 | `inspector` | `GuiXu-Inspect-2026!` |
+| 售后运营经理 | `manager` | `GuiXu-Manager-2026!` |
+| OMS 工程师 | `engineer` | `GuiXu-Engineer-2026!` |
+| 交易风险专员 | `risk` | `GuiXu-Risk-2026!` |
+| 消费者服务主管 | `supervisor` | `GuiXu-Supervisor-2026!` |
+| 客户甲 | `customer-a` | `GuiXu-CustomerA-2026!` |
+| 客户乙 | `customer-b` | `GuiXu-CustomerB-2026!` |
+
+这些是公开的合成体验凭证，仅在显式开启的 Demo 模式下使用；配置默认关闭，关闭后不展示凭证，已标记的演示账号与会话也不能继续使用。初始化不会覆盖管理员已自行创建的不同密码账号。普通注册始终创建独立客户，不开放内部岗位自助注册。此前的 `SDU_DEMO_PASSWORD` 统一密码初始化仅保留兼容；体验各角色请使用上述独立凭证模式。
 
 配置在 `config.yaml`；部署时可用环境变量覆盖：
 
@@ -27,10 +46,15 @@ uv run python -m app
 | `SDU_MODEL_API_KEY` | 兼容 API 密钥，只在服务端环境中设置 |
 | `SDU_PUBLIC_ORIGIN` | 公网系统完整来源，例如 `https://agent.example.com` |
 | `SDU_COOKIE_SECURE` | 公网 HTTPS 部署设置 `true`，本机 HTTP 联调为 `false` |
+| `SDU_ENABLE_DEMO_ACCOUNTS` | 开启八个独立角色体验账号及页面凭证展示；默认 `false` |
 
 ## 智能体怎么工作
 
-登录后默认进入“智能体助手”，输入“查询 RET-1004 的规则冲突，整理依据并准备交给风险专员”。模型可自主调用 `search_returns`、`get_return`、`lookup_evidence`、`prepare_handoff`。工具列表和每次执行均按服务端登录岗位校验。
+每次提问先执行 RAG 检索：Markdown 白名单 → 保留行号的分块 → 中文词项 BM25 排序 → 当前账号可见的前四段原文 → 现有模型生成 → `[K1]` 等来源引用。页面可展开原文、文件名及行号，检索结果与回答一起保存。模型编造未召回的引用时返回错误。
+
+客户只检索 [通用售后知识库](docs/退货售后知识库.md)；内部岗位还可检索原始访谈、业务挖掘及现场调研报告。开发提示词和财务报价不纳入检索。配置位于 `config.yaml` 的 `rag` 段，修改知识文档后重启重建索引；没有匹配片段时明确告知依据缺失。
+
+登录后可以问“仓库签收是否代表商品验收通过、退款到账？”，检查回复的来源。处理具体单据时可以问“查询 RET-1004 的规则冲突，整理依据并准备交给风险专员”。业务查询与交接工具继续保留，均由同一个已有模型调用，每次执行受服务端岗位权限约束。
 
 回复中可展开工具调用与资料依据。`prepare_handoff` 只生成草案，点击“确认创建人工交接”后才写入待办。退出后用指定接手人的账号登录，在“人工交接”中确认接手，再记录处理结果；运营经理或风险专员可查看审计链。智能体不能代签、退款、认定欺诈或处罚账号。
 
@@ -48,7 +72,7 @@ uv run python scripts/verify_demo.py
 uv run python scripts/verify_agent.py
 ```
 
-测试中的模型替身用于验证权限与工具契约；`verify_agent.py` 会实际调用配置的模型，验证“账号登录 → 模型查单 → 生成交接草案 → 人工确认 → 本人接手 → 处理与审计 → 对话隔离”。模型不可达时该脚本失败。
+测试中的模型替身用于验证权限与工具契约；`verify_agent.py` 会实际调用配置的模型，验证“知识库检索 → 原文引用回答”和“账号登录 → 模型查单 → 生成交接草案 → 人工确认 → 本人接手 → 处理与审计 → 对话隔离”。模型不可达时该脚本失败。
 
 ## GitHub 发布与后端部署
 
@@ -73,7 +97,8 @@ docker compose exec web .venv/bin/python scripts/create_user.py --account manage
 | --- | --- |
 | `POST /api/auth/register`、`/login`、`/logout` | 注册、登录与退出 |
 | `GET /api/auth/session`、`/api/accounts` | 当前账号、授权接手人 |
-| `POST /api/agent/chat` | 真实模型工具循环 |
+| `GET /api/auth/demo-accounts` | 显式演示模式下的公开角色凭证 |
+| `POST /api/agent/chat` | RAG 检索、现有模型生成、引用及受控业务工具 |
 | `GET /api/agent/conversations`、`/{id}` | 本人对话和工具轨迹 |
 | `GET /api/returns`、`/{id}` | 授权退货查询、详情及异常 |
 | `POST /api/returns/{id}/handoffs` | 人工确认创建交接 |
