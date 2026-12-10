@@ -2,6 +2,26 @@
 
 基于 `docs/` 访谈与调研材料实现的 **FastAPI + SQLite** 本地原型。附中文工作台、Swagger 接口文档、9 个合成场景及独立验证脚本。无需模型密钥或外部数据库。
 
+## 在线系统演示
+
+访问 **[归序 · 退货协同工作台](https://foldeddesk.github.io/SDU_OpenSource/)**，直接体验身份切换、退货查询、异常筛选、解释留痕、人工分派、本人确认接手、处理备注和审计。首页就是系统工作台。
+
+GitHub Pages 版本使用与 FastAPI 相同的新建合成样本（9 个场景、8 个公开演示身份、36 条证据），操作保存在当前浏览器，刷新后保留；不同设备之间不共享。点击“重置演示”可重新体验完整流程。首次访问按当前时间回放样本，保留原场景中的 25 小时过期快照；普通刷新不会更新快照时间。
+
+Pages 提供静态托管，在线版没有运行 Python 服务；身份切换用于展示岗位流程，全部合成数据对访问者公开，不构成真实登录或服务端权限保护。需要真实 HTTP API、SQLite 持久化或多人共享后端时，使用下方 FastAPI 启动方式。在线版同样不执行退款、处罚或外部通知。
+
+每次推送 `main`，GitHub Actions 自动验证并发布系统 demo，配置位于 [pages.yml](.github/workflows/pages.yml)。构建只从临时数据库生成合成样本，不读取 `data/demo.sqlite3`，不发布业务数据库、Excel 或整份文档目录。线上“接口参考”仅展示 FastAPI 定义。
+
+本地验证在线版（需 Node.js 24+）：
+
+```bash
+uv run python scripts/build_pages.py
+node --test tests/test_pages.mjs
+uv run python -m http.server 8080 --directory _site
+```
+
+通过 `http://127.0.0.1:8080/` 打开；直接以文件协议打开页面无法使用浏览器存储和网络资源的完整行为。
+
 ## 启动
 
 需要 Python 3.11+ 和 [uv](https://docs.astral.sh/uv/)。在仓库根目录运行：

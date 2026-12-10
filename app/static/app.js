@@ -14,6 +14,7 @@ function date(value) { return value ? new Date(value).toLocaleString("zh-CN", { 
 function toast(message, error = false) { clearTimeout(toastTimer); $("#toast").textContent = message; $("#toast").className = error ? "error" : ""; $("#toast").hidden = false; toastTimer = setTimeout(() => { $("#toast").hidden = true; }, 5000); } // 不把错误插入 HTML。
 /** 输入 API 路径与可选请求体，返回 data；HTTP 或业务失败抛出说明。 */ // 中文函数契约。
 async function api(path, body) { // 统一发送服务端校验的演示凭证。
+  if (globalThis.GuiXuPagesDemo) return globalThis.GuiXuPagesDemo.request(path, body, state.actor); // Pages 合成回放适配；本地 FastAPI 仍使用 HTTP。
   const response = await fetch(path, { method: body === undefined ? "GET" : "POST", headers: { "Content-Type": "application/json", ...(state.actor ? { Authorization: `Bearer ${state.actor.token}` } : {}) }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) }); // 凭证只用于本机合成演示。
   const payload = await response.json(); // 所有业务 API 使用统一响应。
   if (!response.ok || !payload.ok) throw new Error(payload.error?.msg || "请求失败"); // 将业务失败交给统一反馈。
@@ -90,6 +91,7 @@ async function boot() { // 仅为本地演示提供身份切换。
   $("#case-list").onclick = event => { const row = event.target.closest("[data-case]"); if (!row) return; state.selected = row.dataset.case; $("#case-list").innerHTML = state.items.map(caseRow).join(""); renderDetail(state.items.find(item => item.case.id === state.selected)); }; // 选择已授权列表项。
   document.querySelectorAll("[data-tab]").forEach(button => { button.onclick = () => run(() => switchTab(button.dataset.tab)); }); // 标签导航。
   $("#refresh").onclick = event => run(refresh, event.currentTarget); // 手动刷新快照视图，不伪造同步。
+  if ($("#reset-demo")) $("#reset-demo").onclick = event => run(async () => { await api("/api/demo/reset", {}); state.selected = null; await refresh(); toast("合成样例已重置，已清空此浏览器的交接与审计记录"); }, event.currentTarget); // 在线回放可重新开始。
   $("#search").oninput = () => { clearTimeout(searchTimer); searchTimer = setTimeout(() => run(refreshReturns), 180); }; // 搜索防抖。
   $("#exceptions").onchange = () => run(refreshReturns); // 异常过滤。
   $("#handoff-list").onclick = event => { const button = event.target.closest("[data-accept]"); if (button) run(async () => { await api(`/api/handoffs/${button.dataset.accept}/accept`, {}); toast("已确认接手，发送方待办已结束"); await renderHandoffs(); }, button); }; // 实际接手人亲自确认。
